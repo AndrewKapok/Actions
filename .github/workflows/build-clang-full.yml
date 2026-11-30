@@ -60,7 +60,7 @@ jobs:
       - name: Build
         working-directory: llvm-project/build
         run: |
-          cmake --build . -- -j${NUMBER_OF_PROCESSORS}
+          cmake --build . -- -j2
 
       - name: Install to ./install
         working-directory: llvm-project/build
