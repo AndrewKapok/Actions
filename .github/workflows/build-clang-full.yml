@@ -20,22 +20,36 @@ jobs:
       - name: Setup MSBuild / VS tools
         uses: microsoft/setup-msbuild@v2
 
-      - name: Locate & load vcvars64 and export env to GITHUB_ENV
+      - name: Locate & export vcvars64 env to GITHUB_ENV
         run: |
-            $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-            if (-not $vsPath) { throw "Cannot find VS VC toolset!" }
-            $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
-            # 捕获环境变量，写入GITHUB_ENV，全job共享
-            cmd /c "`"$vcvars`" && set" | foreach-object {
-              if ($_ -match '^(.*?)=(.*)$') {
-                $name = $matches[1]
-                $val = $matches[2]
-                echo "$name=$val" >> $env:GITHUB_ENV
-              }
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
+            -latest -products * `
+            -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
+            -property installationPath
+          if (-not $vsPath) {
+            Write-Error "vswhere did not find VS VC toolset"
+            exit 1
+          }
+          Write-Host "Found VS at $vsPath"
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          # 安全捕获环境，用 delimiter 写法，规避换行、=、; 破坏GITHUB_ENV
+          cmd /c "`"$vcvars`" && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') {
+              $k = $matches[1]
+              $v = $matches[2]
+              # GitHub Actions 多行变量安全写法
+              $delim = "GHDELIM_$(Get-Random)"
+              echo "$k<<$delim" >> $env:GITHUB_ENV
+              echo "$v" >> $env:GITHUB_ENV
+              echo "$delim" >> $env:GITHUB_ENV
             }
-            cl.exe
-            cmake --version
-            ninja --version
+          }
+
+      - name: Verify MSVC toolchain (new step, env inherited)
+        run: |
+          cl.exe
+          cmake --version
+          ninja --version
 
       - name: Create build dir
         run: |
