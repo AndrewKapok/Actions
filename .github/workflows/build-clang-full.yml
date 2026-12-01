@@ -1,4 +1,4 @@
-name: Build LLVM MinGW (MSYS2 UCRT64, no w64devkit)
+name: Build LLVM MSVC
 on:
   workflow_dispatch:
 
@@ -7,7 +7,7 @@ jobs:
     runs-on: windows-latest
     defaults:
       run:
-        shell: msys2 {0}
+        shell: pwsh
     steps:
       - name: Checkout llvm-project
         uses: actions/checkout@v7
@@ -15,26 +15,25 @@ jobs:
           repository: llvm/llvm-project
           fetch-depth: 1
           path: llvm-project
-          # ref: llvmorg-19.1.0  # 固定release tag，加快编译
+        # ref: llvmorg-19.1.0
 
-      - name: Setup MSYS2 MINGW64
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: MINGW64
-          update: true
-          install: >-
-            git
-            cmake
-            ninja
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-binutils
-            mingw-w64-x86_64-python
-            mingw-w64-x86_64-python-pip
+      - name: Setup MSBuild / VS tools
+        uses: microsoft/setup-msbuild@v2
 
-      - name: Verify toolchain
+      - name: Locate & load vcvars64.bat, verify toolchain
         run: |
-          gcc --version
-          g++ --version
+          # 找到 VS 2022 的 vcvars64
+          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+          # 导出环境变量到pwsh
+          cmd /c "`"$vcvars`" && set" | foreach-object {
+            if ($_ -match '^(.*?)=(.*)$') {
+              $name = $matches[1]
+              $val = $matches[2]
+              [Environment]::SetEnvironmentVariable($name, $val, "Process")
+            }
+          }
+          cl.exe
           cmake --version
           ninja --version
 
@@ -44,18 +43,10 @@ jobs:
           mkdir -p build
           cd build
 
-      - name: CMake configure
+      - name: CMake configure (MSVC /MD Dynamic CRT)
         working-directory: llvm-project/build
         run: |
-          cmake -G "Ninja" \
-            -DCMAKE_BUILD_TYPE=Release \
-            -DLLVM_ENABLE_PROJECTS="clang;lld;clang-tools-extra" \
-            -DCMAKE_INSTALL_PREFIX="${PWD}/install" \
-            -DLLVM_TARGETS_TO_BUILD="X86;AArch64" \
-            -DLLVM_ENABLE_ASSERTIONS=OFF \
-            -DLLVM_BUILD_TESTS=OFF \
-            -DLLVM_INCLUDE_TESTS=OFF \
-            ../llvm
+           cmake -G "Ninja" -DCMAKE_BUILD_TYPE=Release -DLLVM_ENABLE_PROJECTS="clang;lld;clang-tools-extra;bolt;lldb;compiler-rt" -DCMAKE_INSTALL_PREFIX="${PWD}/install" -DLLVM_TARGETS_TO_BUILD="X86;AArch64" -DLLVM_ENABLE_ASSERTIONS=OFF -DLLVM_BUILD_TESTS=OFF -DLLVM_INCLUDE_TESTS=OFF ../llvm
 
       - name: Build
         working-directory: llvm-project/build
@@ -67,33 +58,26 @@ jobs:
         run: |
           cmake --install .
 
-      - name: Package noruntime (without mingw runtime dlls)
+      - name: Package noruntime (without vc_redist)
         working-directory: llvm-project/build
         run: |
-          Compress-Archive -Path install -DestinationPath llvm-mingw-noruntime.zip
+          Compress-Archive -Path install -DestinationPath llvm-msvc-noruntime.zip
 
-      - name: Copy UCRT64 runtime dlls into install/bin
+      - name: Clone install folder and add vc_redist for withruntime
         working-directory: llvm-project/build
         run: |
-          $mingwBin = "C:\msys64\ucrt64\bin"
-          $dstBin = "install\bin"
-          Copy-Item "$mingwBin\libstdc++-6.dll" $dstBin
-          Copy-Item "$mingwBin\libgcc_s_seh-1.dll" $dstBin
-          Copy-Item "$mingwBin\libwinpthread-1.dll" $dstBin
-
-      - name: Package with runtime
-        working-directory: llvm-project/build
-        run: |
-          Compress-Archive -Path install -DestinationPath llvm-mingw-withruntime.zip
+          Copy-Item -Recurse install install-pack
+          Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile install-pack\vc_redist.x64.exe
+          Compress-Archive -Path install-pack -DestinationPath llvm-msvc-withruntime.zip
 
       - name: Upload artifact noruntime
         uses: actions/upload-artifact@v4
         with:
-          name: llvm-mingw-noruntime
-          path: llvm-project/build/llvm-mingw-noruntime.zip
+          name: llvm-msvc-noruntime
+          path: llvm-project/build/llvm-msvc-noruntime.zip
 
-      - name: Upload artifact with runtime
+      - name: Upload artifact withruntime
         uses: actions/upload-artifact@v4
         with:
-          name: llvm-mingw-withruntime
-          path: llvm-project/build/llvm-mingw-withruntime.zip
+          name: llvm-msvc-withruntime
+          path: llvm-project/build/llvm-msvc-withruntime.zip
