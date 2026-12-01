@@ -71,8 +71,6 @@ jobs:
             -DLLVM_BUILD_TESTS=OFF `
             -DLLVM_INCLUDE_TESTS=OFF `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
-            -DLLVM_ENABLE_PYTHON=ON `
-            -DLLVM_INCLUDE_TESTS=OFF`
             -DCLANG_INCLUDE_TESTS=OFF`
             -DLLVM_INCLUDE_BENCHMARKS=OFF`
             -DLLVM_INCLUDE_EXAMPLES=OFF`
