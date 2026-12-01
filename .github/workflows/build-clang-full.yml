@@ -20,22 +20,22 @@ jobs:
       - name: Setup MSBuild / VS tools
         uses: microsoft/setup-msbuild@v2
 
-      - name: Locate & load vcvars64.bat, verify toolchain
+      - name: Locate & load vcvars64 and export env to GITHUB_ENV
         run: |
-          # 找到 VS 2022 的 vcvars64
-          $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-          $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
-          # 导出环境变量到pwsh
-          cmd /c "`"$vcvars`" && set" | foreach-object {
-            if ($_ -match '^(.*?)=(.*)$') {
-              $name = $matches[1]
-              $val = $matches[2]
-              [Environment]::SetEnvironmentVariable($name, $val, "Process")
+            $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+            if (-not $vsPath) { throw "Cannot find VS VC toolset!" }
+            $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
+            # 捕获环境变量，写入GITHUB_ENV，全job共享
+            cmd /c "`"$vcvars`" && set" | foreach-object {
+              if ($_ -match '^(.*?)=(.*)$') {
+                $name = $matches[1]
+                $val = $matches[2]
+                echo "$name=$val" >> $env:GITHUB_ENV
+              }
             }
-          }
-          cl.exe
-          cmake --version
-          ninja --version
+            cl.exe
+            cmake --version
+            ninja --version
 
       - name: Create build dir
         run: |
