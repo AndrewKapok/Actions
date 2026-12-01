@@ -72,12 +72,16 @@ jobs:
             -DLLVM_INCLUDE_TESTS=OFF `
             -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded `
             -DLLVM_ENABLE_PYTHON=ON `
+            -DLLVM_INCLUDE_TESTS=OFF`
+            -DCLANG_INCLUDE_TESTS=OFF
+            -DLLVM_INCLUDE_BENCHMARKS=OFF
+            -DLLVM_INCLUDE_EXAMPLES=OFF
             ../llvm
 
       - name: Build
         working-directory: llvm-project/build
         run: |
-          cmake --build . -- -j2
+          cmake --build . -- -j3
 
       - name: Install to ./install
         working-directory: llvm-project/build
