@@ -1,4 +1,4 @@
-name: Build LLVM MSVC
+name: Build LLVM with Runner Built-in LLVM (Clang)
 on:
   workflow_dispatch:
 
@@ -17,27 +17,33 @@ jobs:
           path: llvm-project
         # ref: llvmorg-19.1.0
 
-      - name: Setup MSBuild / VS tools
+      - name: Setup MSBuild / VS tools (keep for Windows SDK + headers/libs)
         uses: microsoft/setup-msbuild@v2
 
-      - name: Locate & export vcvars64 env to GITHUB_ENV
+      - name: Add runner built-in LLVM to PATH
+        run: |
+          # Windows runner 默认 LLVM 路径
+          $llvmBin = "C:\Program Files\LLVM\bin"
+          echo "LLVM_PATH=$llvmBin" >> $env:GITHUB_ENV
+          echo "$llvmBin" >> $env:GITHUB_PATH
+          Write-Host "Using runner system LLVM at $llvmBin"
+
+      - name: Locate VS SDK env (vcvars64, only for Windows SDK, not for cl.exe)
         run: |
           $vsPath = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" `
             -latest -products * `
             -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 `
             -property installationPath
           if (-not $vsPath) {
-            Write-Error "vswhere did not find VS VC toolset"
+            Write-Error "vswhere did not find VS VC toolset / Windows SDK"
             exit 1
           }
           Write-Host "Found VS at $vsPath"
           $vcvars = Join-Path $vsPath "VC\Auxiliary\Build\vcvars64.bat"
-          # 安全捕获环境，用 delimiter 写法，规避换行、=、; 破坏GITHUB_ENV
           cmd /c "`"$vcvars`" && set" | ForEach-Object {
             if ($_ -match '^([^=]+)=(.*)$') {
               $k = $matches[1]
               $v = $matches[2]
-              # GitHub Actions 多行变量安全写法
               $delim = "GHDELIM_$(Get-Random)"
               echo "$k<<$delim" >> $env:GITHUB_ENV
               echo "$v" >> $env:GITHUB_ENV
@@ -45,9 +51,10 @@ jobs:
             }
           }
 
-      - name: Verify MSVC toolchain (new step, env inherited)
+      - name: Verify toolchain (clang, cmake, ninja)
         run: |
-          cl.exe
+          clang --version
+          clang++ --version
           cmake --version
           ninja --version
 
@@ -57,7 +64,7 @@ jobs:
           mkdir -p build
           cd build
 
-      - name: CMake configure (MSVC /MD Dynamic CRT)
+      - name: CMake configure (Use runner Clang + Ninja, Release, MD/MT configurable)
         working-directory: llvm-project/build
         run: |
            cmake -G "Ninja" `
@@ -65,8 +72,8 @@ jobs:
             -DLLVM_ENABLE_PROJECTS="clang;lld;clang-tools-extra;bolt;lldb" `
             -DCMAKE_INSTALL_PREFIX="$PWD/install" `
             -DLLVM_TARGETS_TO_BUILD="X86;AArch64" `
-            -DCMAKE_C_COMPILER=cl.exe `
-            -DCMAKE_CXX_COMPILER=cl.exe `
+            -DCMAKE_C_COMPILER=clang.exe `
+            -DCMAKE_CXX_COMPILER=clang++.exe `
             -DLLVM_ENABLE_ASSERTIONS=OFF `
             -DLLVM_BUILD_TESTS=OFF `
             -DLLVM_INCLUDE_TESTS=OFF `
@@ -89,23 +96,23 @@ jobs:
       - name: Package noruntime (without vc_redist)
         working-directory: llvm-project/build
         run: |
-          Compress-Archive -Path install -DestinationPath llvm-msvc-noruntime.zip
+          Compress-Archive -Path install -DestinationPath llvm-clang-noruntime.zip
 
       - name: Clone install folder and add vc_redist for withruntime
         working-directory: llvm-project/build
         run: |
           Copy-Item -Recurse install install-pack
           Invoke-WebRequest -Uri "https://aka.ms/vs/17/release/vc_redist.x64.exe" -OutFile install-pack\vc_redist.x64.exe
-          Compress-Archive -Path install-pack -DestinationPath llvm-msvc-withruntime.zip
+          Compress-Archive -Path install-pack -DestinationPath llvm-clang-withruntime.zip
 
       - name: Upload artifact noruntime
         uses: actions/upload-artifact@v4
         with:
-          name: llvm-msvc-noruntime
-          path: llvm-project/build/llvm-msvc-noruntime.zip
+          name: llvm-clang-noruntime
+          path: llvm-project/build/llvm-clang-noruntime.zip
 
       - name: Upload artifact withruntime
         uses: actions/upload-artifact@v4
         with:
-          name: llvm-msvc-withruntime
-          path: llvm-project/build/llvm-msvc-withruntime.zip
+          name: llvm-clang-withruntime
+          path: llvm-project/build/llvm-clang-withruntime.zip
