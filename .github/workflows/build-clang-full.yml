@@ -62,7 +62,7 @@ jobs:
         run: |
            cmake -G "Ninja" `
             -DCMAKE_BUILD_TYPE=Release `
-            -DLLVM_ENABLE_PROJECTS="clang;lld;clang-tools-extra;bolt;lldb;compiler-rt" `
+            -DLLVM_ENABLE_PROJECTS="clang;lld;clang-tools-extra;bolt;lldb" `
             -DCMAKE_INSTALL_PREFIX="$PWD/install" `
             -DLLVM_TARGETS_TO_BUILD="X86;AArch64" `
             -DCMAKE_C_COMPILER=cl.exe `
